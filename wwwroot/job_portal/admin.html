@@ -1,0 +1,104 @@
+<!doctype html>
+<html lang="en">
+<head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width,initial-scale=1" />
+    <title>Admin — Panel</title>
+    <link rel="stylesheet" href="style.css">
+    <style>
+        .modal {
+            position: fixed;
+            inset: 0;
+            background: rgba(0,0,0,0.55);
+            display: none;
+            place-items: center
+        }
+
+            .modal .content {
+                background: var(--card);
+                padding: 16px;
+                border-radius: 12px;
+                width: 520px
+            }
+    </style>
+</head>
+<body>
+    <div class="container">
+        <nav>
+            <h1>JobPortal — Admin</h1>
+            <div>
+                <a href="index.html" id="logoutAdmin">Logout</a>
+            </div>
+        </nav>
+
+        <div class="card">
+            <h2>Pending Job Approvals</h2>
+            <table class="table">
+                <thead><tr><th>Title</th><th>Employer</th><th>Actions</th></tr></thead>
+                <tbody id="pendingBody"><tr><td colspan="3">Loading...</td></tr></tbody>
+            </table>
+        </div>
+
+        <div class="card">
+            <h2>Users</h2>
+            <table class="table">
+                <thead><tr><th>Name / Email</th><th>Role</th><th></th></tr></thead>
+                <tbody id="usersBody"><tr><td colspan="3">Loading...</td></tr></tbody>
+            </table>
+        </div>
+    </div>
+
+    <script>
+const API_BASE = "/api";
+const token = localStorage.getItem('token');
+function authHeaders(){ return token? {'Authorization':'Bearer '+token}: {} }
+
+async function loadPending(){
+  const res = await fetch(API_BASE + '/Admin/jobs/pending', { headers:{...authHeaders()}, credentials: token? undefined:'include' });
+  const tbody = document.getElementById('pendingBody');
+  if(!res.ok){ tbody.innerHTML = '<tr><td colspan="3">Failed to load</td></tr>'; return; }
+  const jobs = await res.json();
+  if(!jobs.length){ tbody.innerHTML = '<tr><td colspan="3">No pending jobs</td></tr>'; return; }
+  tbody.innerHTML = '';
+  jobs.forEach(j=>{
+    const tr = document.createElement('tr');
+    tr.innerHTML = `<td>${escapeHtml(j.title)}</td><td>${escapeHtml(j.employer?.companyName || j.employerName || '')}</td>
+      <td style="display:flex;gap:8px">
+        <button class="btn" onclick="approve(${j.id})">Approve</button>
+        <button class="btn action-danger" onclick="reject(${j.id})">Reject</button>
+      </td>`;
+    tbody.appendChild(tr);
+  });
+}
+
+async function approve(id){
+  const res = await fetch(API_BASE + '/Admin/jobs/' + id + '/approve', { method:'POST', headers:{...authHeaders()}, credentials: token? undefined:'include' });
+  if(res.ok){ alert('Approved'); loadPending(); } else { alert('Failed'); }
+}
+function reject(id){ if(confirm('Reject job?')) { alert('Implement reject in API to perform this'); } }
+
+async function loadUsers(){
+  const res = await fetch(API_BASE + '/Admin/users', { headers:{...authHeaders()}, credentials: token? undefined:'include' });
+  const tbody = document.getElementById('usersBody');
+  if(!res.ok){ tbody.innerHTML = '<tr><td colspan="3">Failed</td></tr>'; return; }
+  const users = await res.json();
+  if(!users.length){ tbody.innerHTML = '<tr><td colspan="3">No users</td></tr>'; return; }
+  tbody.innerHTML = '';
+  users.forEach(u=>{
+    const tr = document.createElement('tr');
+    tr.innerHTML = `<td>${escapeHtml(u.name || '')} <div class="small">${escapeHtml(u.email||'')}</div></td>
+      <td>${escapeHtml(u.role)}</td>
+      <td><button class="btn action-danger" onclick="suspend(${u.id})">Suspend</button></td>`;
+    tbody.appendChild(tr);
+  });
+}
+function suspend(id){ alert('Suspend action requires API endpoint (not implemented)'); }
+function escapeHtml(s){ return (s||'').toString().replace(/[&<>"]/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;'}[c])); }
+
+loadPending();
+loadUsers();
+
+document.getElementById('logoutAdmin').addEventListener('click', ()=> localStorage.removeItem('token'));
+    </script>
+</body>
+</html>

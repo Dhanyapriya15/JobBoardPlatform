@@ -1,0 +1,156 @@
+<!doctype html>
+<html lang="en">
+<head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width,initial-scale=1" />
+    <title>Employer — Dashboard</title>
+    <link rel="stylesheet" href="style.css">
+    <style>
+        .modal {
+            position: fixed;
+            inset: 0;
+            background: rgba(0,0,0,0.55);
+            display: none;
+            place-items: center
+        }
+
+            .modal .content {
+                background: var(--card);
+                padding: 16px;
+                border-radius: 12px;
+                width: 520px
+            }
+    </style>
+</head>
+<body>
+    <div class="container">
+        <nav>
+            <h1>JobPortal — Employer</h1>
+            <div>
+                <a href="profile.html">Profile</a>
+                <a href="index.html" id="logoutEmp">Logout</a>
+            </div>
+        </nav>
+
+        <div class="card">
+            <h2>Post a New Job</h2>
+            <form id="postJobForm" style="display:grid;gap:10px">
+                <label>Title<input name="title" required></label>
+                <label>Description<textarea name="description" required></textarea></label>
+                <label>Salary Min<input name="salaryMin" type="number"></label>
+                <label>Salary Max<input name="salaryMax" type="number"></label>
+                <label>Location<input name="location"></label>
+                <label>Job Type<select name="jobType"><option value="0">Full Time</option><option value="1">Part Time</option></select></label>
+                <label>Category<input name="category"></label>
+                <label>Expiration Date<input name="expirationDate" type="date"></label>
+                <div style="display:flex;gap:10px">
+                    <button class="btn" type="submit">Post Job</button>
+                    <div class="small" id="postMsg" style="align-self:center"></div>
+                </div>
+            </form>
+        </div>
+
+        <div class="card">
+            <h2>Your Jobs</h2>
+            <table class="table">
+                <thead><tr><th>Title</th><th>Applicants</th><th>Actions</th></tr></thead>
+                <tbody id="myJobsBody"><tr><td colspan="3">Loading...</td></tr></tbody>
+            </table>
+        </div>
+    </div>
+
+    <div class="modal" id="appsModal">
+        <div class="content">
+            <h3>Applicants</h3>
+            <div id="appsList">Loading...</div>
+            <div style="display:flex;justify-content:flex-end;margin-top:10px">
+                <button class="btn action-danger" id="closeApps">Close</button>
+            </div>
+        </div>
+    </div>
+
+    <script>
+const API_BASE = "/api";
+const token = localStorage.getItem('token');
+
+document.getElementById('logoutEmp').addEventListener('click', ()=> localStorage.removeItem('token'));
+
+function authHeaders(){ return token ? { 'Authorization': 'Bearer '+token } : {}; }
+
+document.getElementById('postJobForm').addEventListener('submit', async function(e){
+  e.preventDefault();
+  const fd = Object.fromEntries(new FormData(this).entries());
+  if(fd.jobType) fd.jobType = Number(fd.jobType);
+  if(fd.salaryMin) fd.salaryMin = Number(fd.salaryMin);
+  if(fd.salaryMax) fd.salaryMax = Number(fd.salaryMax);
+
+  const res = await fetch(API_BASE + '/Jobs', {
+    method: 'POST',
+    headers: {...authHeaders(), 'Content-Type':'application/json'},
+    credentials: token ? undefined : 'include',
+    body: JSON.stringify(fd)
+  });
+  const msg = document.getElementById('postMsg');
+  if (res.ok) { msg.textContent = 'Posted'; loadMyJobs(); this.reset(); setTimeout(()=>msg.textContent='',1200); }
+  else { const t = await res.text().catch(()=> 'Post failed'); msg.textContent = t; }
+});
+
+async function loadMyJobs(){
+  const res = await fetch(API_BASE + '/Jobs/my', { headers: {...authHeaders()}, credentials: token ? undefined : 'include' });
+  const tbody = document.getElementById('myJobsBody');
+  if (!res.ok) { tbody.innerHTML = '<tr><td colspan="3">Failed to load</td></tr>'; return; }
+  const jobs = await res.json();
+  if(!jobs.length){ tbody.innerHTML = '<tr><td colspan="3">No jobs yet</td></tr>'; return; }
+  tbody.innerHTML = '';
+  jobs.forEach(j=>{
+    const tr = document.createElement('tr');
+    tr.innerHTML = `<td>${escapeHtml(j.title)}</td>
+      <td>${j.applicantCount ?? (j.applications?.length || 0)}</td>
+      <td style="display:flex;gap:8px">
+        <button class="btn viewApps" data-id="${j.id}">View Applicants</button>
+        <button class="btn" onclick="editJob(${j.id})">Edit</button>
+        <button class="btn action-danger" onclick="deleteJob(${j.id})">Delete</button>
+      </td>`;
+    tbody.appendChild(tr);
+  });
+  document.querySelectorAll('.viewApps').forEach(b=> b.addEventListener('click', viewApplicants));
+}
+
+function escapeHtml(s){ return (s||'').toString().replace(/[&<>"]/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;'}[c])); }
+
+async function deleteJob(id){
+  if(!confirm('Delete job?')) return;
+  const res = await fetch(API_BASE + '/Jobs/' + id, { method:'DELETE', headers:{...authHeaders()}, credentials: token ? undefined : 'include' });
+  if(res.ok){ alert('Deleted'); loadMyJobs(); } else { alert('Delete failed'); }
+}
+
+function editJob(id){
+  alert('Edit flow not implemented in UI. Use API /api/Jobs/{id} to update.');
+}
+
+const appsModal = document.getElementById('appsModal');
+document.getElementById('closeApps').addEventListener('click', ()=> appsModal.style.display='none');
+async function viewApplicants(e){
+  const id = e.currentTarget.dataset.id;
+  const res = await fetch(API_BASE + '/Applications/job/' + id + '/applicants', { headers:{...authHeaders()}, credentials: token ? undefined : 'include' });
+  const container = document.getElementById('appsList');
+  if(!res.ok){ container.innerHTML = 'Failed to load'; appsModal.style.display='grid'; return; }
+  const data = await res.json();
+  if(!data.length){ container.innerHTML = '<div class="small">No applicants</div>'; appsModal.style.display='grid'; return; }
+  container.innerHTML = '';
+  data.forEach(a=>{
+    const div = document.createElement('div');
+    div.style.borderBottom = '1px solid rgba(255,255,255,0.03)';
+    div.style.padding = '8px 0';
+    div.innerHTML = `<strong>${escapeHtml(a.jobSeeker?.name || a.jobSeeker?.email || 'Applicant')}</strong>
+      <div class="small">${escapeHtml(a.message || '')}</div>
+      <div style="margin-top:6px"><a href="${a.resumePath}" target="_blank" style="color:var(--accent)">View Resume</a></div>`;
+    container.appendChild(div);
+  });
+  appsModal.style.display='grid';
+}
+
+loadMyJobs();
+    </script>
+</body>
+</html>

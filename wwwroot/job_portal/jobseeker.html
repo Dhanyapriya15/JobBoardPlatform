@@ -1,0 +1,133 @@
+<!doctype html>
+<html lang="en">
+<head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width,initial-scale=1" />
+    <title>Job Seeker — Dashboard</title>
+    <link rel="stylesheet" href="style.css">
+    <style>
+        .modal {
+            position: fixed;
+            inset: 0;
+            background: rgba(0,0,0,0.55);
+            display: none;
+            place-items: center
+        }
+
+            .modal .content {
+                background: var(--card);
+                padding: 16px;
+                border-radius: 12px;
+                width: 420px
+            }
+    </style>
+</head>
+<body>
+    <div class="container">
+        <nav>
+            <h1>JobPortal — Seeker</h1>
+            <div>
+                <a href="profile.html">Profile</a>
+                <a href="index.html" id="logoutLink">Logout</a>
+            </div>
+        </nav>
+
+        <div class="card">
+            <h2>Search Jobs</h2>
+            <div style="display:grid;grid-template-columns:repeat(4,1fr);gap:10px">
+                <input id="titleQ" placeholder="Job Title">
+                <input id="locQ" placeholder="Location">
+                <select id="typeQ"><option value="">All Types</option><option value="0">Full Time</option><option value="1">Part Time</option></select>
+                <button class="btn" id="searchBtn">Search</button>
+            </div>
+        </div>
+
+        <div class="card">
+            <h2>Available Jobs</h2>
+            <table class="table">
+                <thead><tr><th>Title</th><th>Company</th><th>Location</th><th>Type</th><th></th></tr></thead>
+                <tbody id="jobsBody"><tr><td colspan="5">Loading...</td></tr></tbody>
+            </table>
+        </div>
+    </div>
+
+    <div class="modal" id="applyModal">
+        <div class="content">
+            <h3>Apply</h3>
+            <form id="applyForm">
+                <label>Message<textarea name="message" required></textarea></label>
+                <label>Resume<input type="file" name="resume" accept=".pdf,.doc,.docx" required></label>
+                <div style="display:flex;gap:10px;margin-top:10px">
+                    <button class="btn" type="submit">Submit</button>
+                    <button type="button" class="btn action-danger" id="closeApply">Cancel</button>
+                </div>
+                <div id="applyMsg" class="small" style="margin-top:8px"></div>
+            </form>
+        </div>
+    </div>
+
+    <script>
+        const API_BASE = "/api";
+        const token = localStorage.getItem('token');
+
+        function authHeaders() {
+            if (token) return { 'Authorization': 'Bearer ' + token };
+            return {};
+        }
+
+        document.getElementById('logoutLink').addEventListener('click', () => { localStorage.removeItem('token'); });
+
+        async function loadJobs(q = {}) {
+            const qs = new URLSearchParams(q);
+            const url = API_BASE + '/Jobs/search' + (qs.toString() ? '?' + qs.toString() : '');
+            const res = await fetch(url, { headers: { ...authHeaders() }, credentials: token ? undefined : 'include' });
+            if (!res.ok) { document.getElementById('jobsBody').innerHTML = '<tr><td colspan="5">Error loading</td></tr>'; return; }
+            const data = await res.json();
+            const jobs = Array.isArray(data) ? data : (data.items || []);
+            const tbody = document.getElementById('jobsBody');
+            if (!jobs.length) { tbody.innerHTML = '<tr><td colspan="5">No jobs found</td></tr>'; return; }
+            tbody.innerHTML = '';
+            jobs.forEach(j => {
+                const tr = document.createElement('tr');
+                tr.innerHTML = `<td>${escapeHtml(j.title)}</td>
+          <td>${escapeHtml(j.employer?.companyName || j.employerName || j.company || '—')}</td>
+          <td>${escapeHtml(j.location || '')}</td>
+          <td>${escapeHtml(j.jobType?.toString() || j.jobTypeName || '')}</td>
+          <td><button class="btn applyBtn" data-id="${j.id}">Apply</button></td>`;
+                tbody.appendChild(tr);
+            });
+            document.querySelectorAll('.applyBtn').forEach(b => b.addEventListener('click', openApply));
+        }
+
+        function escapeHtml(s) { return (s || '').toString().replace(/[&<>"]/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c])); }
+
+        document.getElementById('searchBtn').addEventListener('click', () => {
+            loadJobs({ title: document.getElementById('titleQ').value, location: document.getElementById('locQ').value, jobType: document.getElementById('typeQ').value });
+        });
+
+        let currentJobId = null;
+        const modal = document.getElementById('applyModal');
+        const closeApply = document.getElementById('closeApply');
+        function openApply(e) { currentJobId = e.currentTarget.dataset.id; modal.style.display = 'grid'; document.getElementById('applyMsg').textContent = ''; }
+        closeApply.addEventListener('click', () => modal.style.display = 'none');
+        window.addEventListener('click', e => { if (e.target === modal) modal.style.display = 'none'; });
+
+        document.getElementById('applyForm').addEventListener('submit', async function (e) {
+            e.preventDefault();
+            if (!currentJobId) return;
+            const form = new FormData(this);
+            const headers = token ? { 'Authorization': 'Bearer ' + token } : {};
+            const res = await fetch(API_BASE + '/Applications/apply/' + currentJobId, {
+                method: 'POST',
+                headers,
+                credentials: token ? undefined : 'include',
+                body: form
+            });
+            if (res.ok) { document.getElementById('applyMsg').textContent = 'Applied — good luck!'; setTimeout(() => modal.style.display = 'none', 800); }
+            else { const txt = await res.text().catch(() => 'Apply failed'); document.getElementById('applyMsg').textContent = txt; }
+        });
+
+        loadJobs();
+    </script>
+</body>
+</html>

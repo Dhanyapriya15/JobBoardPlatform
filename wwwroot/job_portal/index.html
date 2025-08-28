@@ -1,0 +1,167 @@
+<!doctype html>
+<html lang="en">
+<head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width,initial-scale=1" />
+    <title>JobPortal — Login / Register</title>
+    <link rel="stylesheet" href="style.css">
+</head>
+<body>
+    <div class="container">
+        <div class="card" style="max-width:980px;margin:0 auto;">
+            <div style="display:flex;gap:18px;align-items:center">
+                <div style="width:68px;height:68px;border-radius:12px;background:linear-gradient(135deg,var(--accent),#60a5fa);display:flex;align-items:center;justify-content:center;font-weight:800;color:#042033">JP</div>
+                <div>
+                    <h1>JobPortal</h1>
+                    <div class="small">Register or login as Job Seeker, Employer or Admin.</div>
+                </div>
+                <div style="margin-left:auto">
+                    <div class="pill" id="currentRoleDisplay">Role: JobSeeker</div>
+                </div>
+            </div>
+
+            <div style="display:flex;gap:12px;margin-top:16px">
+                <button class="btn" id="tabLogin">Login</button>
+                <button class="btn" id="tabRegister" style="background:transparent;color:var(--white);border:1px solid rgba(255,255,255,0.04)">Register</button>
+                <select id="roleSelect" style="margin-left:auto;padding:8px;border-radius:8px;background:rgba(255,255,255,0.02);color:var(--white);border:1px solid rgba(255,255,255,0.04)">
+                    <option value="JobSeeker">Job Seeker</option>
+                    <option value="Employer">Employer</option>
+                    <option value="Admin">Admin</option>
+                </select>
+            </div>
+
+            <div id="forms" style="margin-top:18px">
+                <!-- LOGIN -->
+                <form id="loginForm" class="card" style="padding:18px;margin-top:12px">
+                    <h2>Login</h2>
+                    <label>Email<input type="email" id="loginEmail" required></label>
+                    <label>Password<input type="password" id="loginPassword" required></label>
+                    <div style="display:flex;gap:8px;margin-top:10px">
+                        <button class="btn" type="submit">Login</button>
+                        <button type="button" id="loginGuest" class="btn" style="background:transparent;color:var(--white);border:1px solid rgba(255,255,255,0.04)">Test (no-backend)</button>
+                    </div>
+                    <div id="loginError" class="small" style="color:var(--danger);margin-top:8px"></div>
+                </form>
+
+                <!-- REGISTER -->
+                <form id="registerForm" class="card" style="padding:18px;margin-top:12px;display:none">
+                    <h2>Register</h2>
+                    <label>Name<input type="text" id="regName" required></label>
+                    <label>Email<input type="email" id="regEmail" required></label>
+                    <label>Password<input type="password" id="regPassword" required></label>
+                    <div style="display:flex;gap:8px;margin-top:10px">
+                        <button class="btn" type="submit">Register</button>
+                        <button type="button" id="regBack" class="btn" style="background:transparent;color:var(--white);border:1px solid rgba(255,255,255,0.04)">Back</button>
+                    </div>
+                    <div id="regError" class="small" style="color:var(--danger);margin-top:8px"></div>
+                </form>
+            </div>
+        </div>
+    </div>
+
+    <script>
+        const API_BASE = "/api";
+        const roleSelect = document.getElementById('roleSelect');
+        const currentRoleDisplay = document.getElementById('currentRoleDisplay');
+        roleSelect.addEventListener('change', () => currentRoleDisplay.textContent = 'Role: ' + roleSelect.value);
+
+        document.getElementById('tabLogin').addEventListener('click', () => {
+            document.getElementById('loginForm').style.display = '';
+            document.getElementById('registerForm').style.display = 'none';
+        });
+        document.getElementById('tabRegister').addEventListener('click', () => {
+            document.getElementById('loginForm').style.display = 'none';
+            document.getElementById('registerForm').style.display = '';
+        });
+
+        function saveToken(token) { if (token) localStorage.setItem('token', token); }
+        function clearToken() { localStorage.removeItem('token'); }
+
+        async function fetchJsonRaw(url, opts) {
+            const token = localStorage.getItem('token');
+            opts = opts || {};
+            opts.headers = opts.headers || {};
+            if (token) opts.headers['Authorization'] = `Bearer ${token}`;
+            if (!token) opts.credentials = opts.credentials || 'include';
+            const res = await fetch(API_BASE + url, opts);
+            return res;
+        }
+
+        // LOGIN handler
+        document.getElementById('loginForm').addEventListener('submit', async e => {
+            e.preventDefault();
+            document.getElementById('loginError').textContent = '';
+            const email = document.getElementById('loginEmail').value.trim();
+            const password = document.getElementById('loginPassword').value;
+            const role = roleSelect.value;
+
+            try {
+                const res = await fetchJsonRaw('/Auth/login', {
+                    method: 'POST',
+                    headers: { 'Content-Type': 'application/json' },
+                    body: JSON.stringify({ email, password })
+                });
+
+                if (!res.ok) {
+                    const txt = await res.text();
+                    document.getElementById('loginError').textContent = txt || 'Login failed';
+                    return;
+                }
+
+                let data = null;
+                try { data = await res.json(); } catch (_) { data = null; }
+
+                if (data && data.token) saveToken(data.token);
+                const targetRole = (data && data.role) ? data.role : role;
+                if (targetRole === 'JobSeeker') location.href = 'jobseeker.html';
+                else if (targetRole === 'Employer') location.href = 'employer.html';
+                else location.href = 'admin.html';
+            } catch (err) {
+                document.getElementById('loginError').textContent = err.message || 'Login error';
+            }
+        });
+
+        // Register handler
+        document.getElementById('registerForm').addEventListener('submit', async e => {
+            e.preventDefault();
+            document.getElementById('regError').textContent = '';
+            const name = document.getElementById('regName').value.trim();
+            const email = document.getElementById('regEmail').value.trim();
+            const password = document.getElementById('regPassword').value;
+            const role = roleSelect.value;
+
+            const payload = role === 'Employer'
+                ? { name, email, password, companyName: name }
+                : { name, email, password };
+
+            try {
+                const res = await fetchJsonRaw('/Auth/register', {
+                    method: 'POST',
+                    headers: { 'Content-Type': 'application/json' },
+                    body: JSON.stringify(payload)
+                });
+                if (!res.ok) {
+                    const txt = await res.text();
+                    document.getElementById('regError').textContent = txt || 'Registration failed';
+                    return;
+                }
+                alert('Registered. Now login.');
+                document.getElementById('tabLogin').click();
+            } catch (err) {
+                document.getElementById('regError').textContent = err.message || 'Register error';
+            }
+        });
+
+        // quick test button (UI-only)
+        document.getElementById('loginGuest').addEventListener('click', () => {
+            const r = roleSelect.value;
+            if (r === 'JobSeeker') location.href = 'jobseeker.html';
+            else if (r === 'Employer') location.href = 'employer.html';
+            else location.href = 'admin.html';
+        });
+
+        // back button on register
+        document.getElementById('regBack').addEventListener('click', () => document.getElementById('tabLogin').click());
+    </script>
+</body>
+</html>
